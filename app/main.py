@@ -5,11 +5,13 @@ from app.core.config import settings
 from app.core.database import SessionLocal
 from app.core.exceptions import AppError, app_error_handler
 from app.core.logging import setup_logging
+from app.modules.zones.router import router as zones_router
 
 setup_logging()
 
 app = FastAPI(title=settings.APP_NAME, version="1.0.0")
 app.add_exception_handler(AppError, app_error_handler)
+app.include_router(zones_router)
 
 
 @app.get("/health", tags=["Health"])
