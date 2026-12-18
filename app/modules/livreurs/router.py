@@ -38,11 +38,12 @@ def list_couriers(
     sort_by: str = "id",
     order: str = "asc",
     zone_id: int | None = None,
+    q: str | None = None,
     service: CourierService = Depends(get_courier_service),
     _: dict[str, str | int | None] = Depends(require_role("manager")),
 ) -> PageResponse[CourierResponse]:
-    """List couriers with pagination and an optional zone filter."""
-    return service.list_couriers(page, size, sort_by, order, zone_id)
+    """List couriers with pagination, zone filtering, and name/phone search."""
+    return service.list_couriers(page, size, sort_by, order, zone_id, q)
 
 
 @router.get("/{courier_id}", response_model=CourierResponse)

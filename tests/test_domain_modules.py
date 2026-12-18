@@ -108,6 +108,13 @@ def test_domain_crud_and_parcel_delivery_lifecycle(client: TestClient) -> None:
         },
     )
     other_courier_id = other_courier_response.json()["id"]
+    courier_search = client.get(
+        "/couriers?q=0600000002&zone_id="
+        f"{other_zone_id}&page=1&size=10&sort_by=phone&order=desc",
+        headers=manager,
+    )
+    assert courier_search.json()["total"] == 1
+    assert courier_search.json()["items"][0]["id"] == other_courier_id
 
     client_response = client.post(
         "/clients",

@@ -1,6 +1,6 @@
 """Database access for couriers."""
 
-from sqlalchemy import asc, desc, func, select
+from sqlalchemy import asc, desc, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.modules.livreurs.models import Courier
@@ -44,11 +44,28 @@ class CourierRepository:
         sort_by: str,
         order: str,
         zone_id: int | None,
+        q: str | None,
     ) -> tuple[list[Courier], int]:
         """Return a sorted, optionally zone-filtered page and total count."""
         filters = [Courier.zone_id == zone_id] if zone_id is not None else []
+        if q:
+            pattern = f"%{q}%"
+            filters.append(
+                or_(
+                    Courier.first_name.ilike(pattern),
+                    Courier.last_name.ilike(pattern),
+                    Courier.phone.ilike(pattern),
+                )
+            )
         total = self.db.scalar(select(func.count()).select_from(Courier).where(*filters)) or 0
-        columns = {"id": Courier.id, "first_name": Courier.first_name, "last_name": Courier.last_name}
+        columns = {
+            "id": Courier.id,
+            "first_name": Courier.first_name,
+            "last_name": Courier.last_name,
+            "phone": Courier.phone,
+            "vehicle": Courier.vehicle,
+            "zone_id": Courier.zone_id,
+        }
         column = columns.get(sort_by, Courier.id)
         ordering = desc(column) if order == "desc" else asc(column)
         statement = (

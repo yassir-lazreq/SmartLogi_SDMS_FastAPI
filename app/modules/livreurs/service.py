@@ -34,10 +34,16 @@ class CourierService:
         return to_response(courier)
 
     def list_couriers(
-        self, page: int, size: int, sort_by: str, order: str, zone_id: int | None
+        self,
+        page: int,
+        size: int,
+        sort_by: str,
+        order: str,
+        zone_id: int | None,
+        q: str | None,
     ) -> PageResponse[CourierResponse]:
         """Return a paginated courier response."""
-        couriers, total = self.repo.list_paginated(page, size, sort_by, order, zone_id)
+        couriers, total = self.repo.list_paginated(page, size, sort_by, order, zone_id, q)
         return PageResponse[CourierResponse](
             items=to_list_response(couriers),
             total=total,
