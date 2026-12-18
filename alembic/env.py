@@ -4,6 +4,11 @@ from sqlalchemy import engine_from_config, pool
 
 from app.core.config import settings
 from app.core.database import Base
+import app.modules.clients.models  # noqa: F401
+import app.modules.colis.models  # noqa: F401
+import app.modules.destinataires.models  # noqa: F401
+import app.modules.historique.models  # noqa: F401
+import app.modules.livreurs.models  # noqa: F401
 import app.modules.zones.models  # noqa: F401  (import so metadata registers models)
 
 config = context.config
