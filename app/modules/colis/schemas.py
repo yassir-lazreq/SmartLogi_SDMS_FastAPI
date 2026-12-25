@@ -77,3 +77,11 @@ class ParcelTrackingResponse(BaseModel):
     status: StatutColis
     destination_city: str
     created_at: datetime
+
+
+class PublicParcelStatusResponse(BaseModel):
+    """Minimal public parcel status information."""
+
+    status: StatutColis
+    last_update: datetime | None
+    destination_city: str

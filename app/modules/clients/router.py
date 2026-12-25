@@ -6,7 +6,9 @@ from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.deps import require_role
+from app.core.deps import require_roles
+from app.core.enums import Role
+from app.modules.auth.models import User
 from app.modules.clients.repository import ClientRepository
 from app.modules.clients.schemas import ClientCreate, ClientResponse, ClientUpdate
 from app.modules.clients.service import ClientService
@@ -24,7 +26,7 @@ def get_client_service(db: Session = Depends(get_db)) -> ClientService:
 def create_client(
     data: ClientCreate,
     service: ClientService = Depends(get_client_service),
-    _: dict[str, str | int | None] = Depends(require_role("manager")),
+    _: User = Depends(require_roles(Role.GESTIONNAIRE)),
 ) -> ClientResponse:
     """Register a client."""
     return service.create_client(data)
@@ -38,7 +40,7 @@ def list_clients(
     order: str = "asc",
     q: str | None = None,
     service: ClientService = Depends(get_client_service),
-    _: dict[str, str | int | None] = Depends(require_role("manager")),
+    _: User = Depends(require_roles(Role.GESTIONNAIRE)),
 ) -> PageResponse[ClientResponse]:
     """List clients with pagination and optional name/email search."""
     return service.list_clients(page, size, sort_by, order, q)
@@ -48,7 +50,7 @@ def list_clients(
 def get_client(
     client_id: int,
     service: ClientService = Depends(get_client_service),
-    actor: dict[str, str | int | None] = Depends(require_role("manager", "client")),
+    actor: User = Depends(require_roles(Role.GESTIONNAIRE, Role.CLIENT_EXPEDITEUR)),
 ) -> ClientResponse:
     """Get a client record as a manager or its owner."""
     return service.get_client(client_id, actor)
@@ -59,7 +61,7 @@ def update_client(
     client_id: int,
     data: ClientUpdate,
     service: ClientService = Depends(get_client_service),
-    _: dict[str, str | int | None] = Depends(require_role("manager")),
+    _: User = Depends(require_roles(Role.GESTIONNAIRE)),
 ) -> ClientResponse:
     """Update a client record."""
     return service.update_client(client_id, data)
@@ -69,7 +71,7 @@ def update_client(
 def delete_client(
     client_id: int,
     service: ClientService = Depends(get_client_service),
-    _: dict[str, str | int | None] = Depends(require_role("manager")),
+    _: User = Depends(require_roles(Role.GESTIONNAIRE)),
 ) -> None:
     """Delete a client record."""
     service.delete_client(client_id)

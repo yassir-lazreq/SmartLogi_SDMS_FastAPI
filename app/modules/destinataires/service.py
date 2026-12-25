@@ -2,12 +2,14 @@
 
 import logging
 
+from app.core.enums import Role
 from app.core.exceptions import (
     BusinessRuleError,
     ConflictError,
     ForbiddenError,
     NotFoundError,
 )
+from app.modules.auth.models import User
 from app.modules.destinataires.mapper import to_list_response, to_response
 from app.modules.destinataires.models import Recipient
 from app.modules.destinataires.repository import RecipientRepository
@@ -24,12 +26,12 @@ class RecipientService:
         self.repo = repo
 
     def get_recipient(
-        self, recipient_id: int, actor: dict[str, str | int | None]
+        self, recipient_id: int, actor: User
     ) -> RecipientResponse:
-        """Return a recipient to a manager or that recipient."""
+        """Return a recipient profile to a manager."""
         recipient = self._get(recipient_id)
-        if actor.get("role") != "manager" and actor.get("user_id") != recipient.id:
-            raise ForbiddenError("Vous ne pouvez consulter que votre propre profil.")
+        if actor.role != Role.GESTIONNAIRE:
+            raise ForbiddenError()
         return to_response(recipient)
 
     def create_recipient(self, data: RecipientCreate) -> RecipientResponse:

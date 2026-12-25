@@ -6,7 +6,9 @@ from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.deps import require_role
+from app.core.deps import require_roles
+from app.core.enums import Role
+from app.modules.auth.models import User
 from app.modules.destinataires.repository import RecipientRepository
 from app.modules.destinataires.schemas import RecipientCreate, RecipientResponse, RecipientUpdate
 from app.modules.destinataires.service import RecipientService
@@ -24,7 +26,7 @@ def get_recipient_service(db: Session = Depends(get_db)) -> RecipientService:
 def create_recipient(
     data: RecipientCreate,
     service: RecipientService = Depends(get_recipient_service),
-    _: dict[str, str | int | None] = Depends(require_role("manager")),
+    _: User = Depends(require_roles(Role.GESTIONNAIRE)),
 ) -> RecipientResponse:
     """Register a recipient."""
     return service.create_recipient(data)
@@ -38,7 +40,7 @@ def list_recipients(
     order: str = "asc",
     q: str | None = None,
     service: RecipientService = Depends(get_recipient_service),
-    _: dict[str, str | int | None] = Depends(require_role("manager")),
+    _: User = Depends(require_roles(Role.GESTIONNAIRE)),
 ) -> PageResponse[RecipientResponse]:
     """List recipients with pagination and optional name/email search."""
     return service.list_recipients(page, size, sort_by, order, q)
@@ -48,9 +50,9 @@ def list_recipients(
 def get_recipient(
     recipient_id: int,
     service: RecipientService = Depends(get_recipient_service),
-    actor: dict[str, str | int | None] = Depends(require_role("manager", "recipient")),
+    actor: User = Depends(require_roles(Role.GESTIONNAIRE)),
 ) -> RecipientResponse:
-    """Get a recipient record as a manager or its owner."""
+    """Get a recipient record as a manager."""
     return service.get_recipient(recipient_id, actor)
 
 
@@ -59,7 +61,7 @@ def update_recipient(
     recipient_id: int,
     data: RecipientUpdate,
     service: RecipientService = Depends(get_recipient_service),
-    _: dict[str, str | int | None] = Depends(require_role("manager")),
+    _: User = Depends(require_roles(Role.GESTIONNAIRE)),
 ) -> RecipientResponse:
     """Update a recipient record."""
     return service.update_recipient(recipient_id, data)
@@ -69,7 +71,7 @@ def update_recipient(
 def delete_recipient(
     recipient_id: int,
     service: RecipientService = Depends(get_recipient_service),
-    _: dict[str, str | int | None] = Depends(require_role("manager")),
+    _: User = Depends(require_roles(Role.GESTIONNAIRE)),
 ) -> None:
     """Delete a recipient record."""
     service.delete_recipient(recipient_id)

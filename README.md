@@ -64,14 +64,14 @@ and tracking numbers before inserting records.
 
 ## API endpoints
 
-`X-Role` is required where a role is listed. Owner-only access also requires
-`X-User-Id`. Zones currently have no role dependency.
+Protected endpoints require an `Authorization: Bearer <access_token>` header.
+See [Authentication](#authentication) for account setup.
 
 | Method | Path | Role | Description |
 | --- | --- | --- | --- |
-| `POST` | `/zones/` | No role guard | Create a zone |
-| `GET` | `/zones/` | No role guard | List zones with pagination/sorting |
-| `GET`, `PUT`, `DELETE` | `/zones/{zone_id}` | No role guard | Read, update, or delete a zone |
+| `POST` | `/zones/` | `GESTIONNAIRE` | Create a zone |
+| `GET` | `/zones/` | `GESTIONNAIRE` | List zones with pagination/sorting |
+| `GET`, `PUT`, `DELETE` | `/zones/{zone_id}` | `GESTIONNAIRE` | Read, update, or delete a zone |
 | `POST`, `GET` | `/couriers` | Manager | Create or list couriers |
 | `GET` | `/couriers/{courier_id}` | Manager or matching courier | Read a courier |
 | `PUT`, `DELETE` | `/couriers/{courier_id}` | Manager | Update or delete a courier |
@@ -79,24 +79,42 @@ and tracking numbers before inserting records.
 | `GET` | `/clients/{client_id}` | Manager or matching client | Read a client |
 | `PUT`, `DELETE` | `/clients/{client_id}` | Manager | Update or delete a client |
 | `POST`, `GET` | `/recipients` | Manager | Create or list recipients |
-| `GET` | `/recipients/{recipient_id}` | Manager or matching recipient | Read a recipient |
+| `GET` | `/recipients/{recipient_id}` | Manager | Read a recipient |
 | `PUT`, `DELETE` | `/recipients/{recipient_id}` | Manager | Update or delete a recipient |
 | `POST` | `/parcels` | Client | Create a parcel |
 | `GET` | `/parcels` | Manager | Filter and search parcels |
 | `GET` | `/parcels/my` | Courier | List parcels assigned to the courier |
 | `GET` | `/parcels/track/{tracking_number}` | Public | Track a parcel |
-| `GET` | `/parcels/{parcel_id}` | Manager, owning client, or recipient | Read a parcel |
+| `GET` | `/public/colis/{parcel_id}/statut` | Public | Read minimal status, last update, and city |
+| `GET` | `/parcels/{parcel_id}` | Manager, owning client, or assigned courier | Read a parcel |
 | `PUT`, `DELETE` | `/parcels/{parcel_id}` | Manager | Update or delete a parcel |
 | `PATCH` | `/parcels/{parcel_id}/assign` | Manager | Assign a courier |
 | `PATCH` | `/parcels/{parcel_id}/status` | Manager or assigned courier | Change parcel status |
-| `GET` | `/parcels/{parcel_id}/history` | Manager, owning client, or recipient | Read chronological history |
-| `POST` | `/chatbot/chat` | Client or recipient | Ask a delivery-related question |
+| `GET` | `/parcels/{parcel_id}/history` | Manager, owning client, or assigned courier | Read chronological history |
+| `POST` | `/auth/register` | Public | Register a client account; returns `UserMe` (201) |
+| `POST` | `/auth/login` | Public | Exchange email/password for a bearer token |
+| `GET` | `/auth/me` | Authenticated user | Read the current account |
+| `POST` | `/chatbot/chat` | Public | Ask a delivery-related question |
 
-## Authentication and limitations
+## Authentication
 
-Role checks use lightweight `X-Role` (`manager`, `courier`, `client`, or
-`recipient`) and optional `X-User-Id` headers; this project does not implement
-JWT authentication. `delivery_proof_path` is a plain string field: there is no
+Registration creates a client account and its linked client profile. Login
+returns a signed JWT; use it as `Authorization: Bearer <access_token>`.
+Tokens use the configured `JWT_ALGORITHM` and expire after
+`ACCESS_TOKEN_EXPIRE_MINUTES`. The default role assignments are
+`GESTIONNAIRE`, `LIVREUR`, and `CLIENT_EXPEDITEUR`. Recipients do not have
+accounts; public parcel tracking is available without authentication.
+
+The included seed script creates development accounts:
+
+| Role | Email | Password |
+| --- | --- | --- |
+| `GESTIONNAIRE` | `manager@smartlogi.example` | `SmartLogiManager123!` |
+| `LIVREUR` | `rachid.mansour@smartlogi.example` | `SmartLogiCourier123!` |
+| `CLIENT_EXPEDITEUR` | `amal.benali@smartlogi.example` | `SmartLogiClient123!` |
+
+These are demo credentials only; change them before using a non-development
+environment. `delivery_proof_path` is a plain string field: there is no
 file-upload endpoint.
 
 ## Chatbot configuration

@@ -6,7 +6,9 @@ from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.deps import require_role
+from app.core.deps import require_roles
+from app.core.enums import Role
+from app.modules.auth.models import User
 from app.modules.livreurs.repository import CourierRepository
 from app.modules.livreurs.schemas import CourierCreate, CourierResponse, CourierUpdate
 from app.modules.livreurs.service import CourierService
@@ -25,7 +27,7 @@ def get_courier_service(db: Session = Depends(get_db)) -> CourierService:
 def create_courier(
     data: CourierCreate,
     service: CourierService = Depends(get_courier_service),
-    _: dict[str, str | int | None] = Depends(require_role("manager")),
+    _: User = Depends(require_roles(Role.GESTIONNAIRE)),
 ) -> CourierResponse:
     """Register a courier."""
     return service.create_courier(data)
@@ -40,7 +42,7 @@ def list_couriers(
     zone_id: int | None = None,
     q: str | None = None,
     service: CourierService = Depends(get_courier_service),
-    _: dict[str, str | int | None] = Depends(require_role("manager")),
+    _: User = Depends(require_roles(Role.GESTIONNAIRE)),
 ) -> PageResponse[CourierResponse]:
     """List couriers with pagination, zone filtering, and name/phone search."""
     return service.list_couriers(page, size, sort_by, order, zone_id, q)
@@ -50,7 +52,7 @@ def list_couriers(
 def get_courier(
     courier_id: int,
     service: CourierService = Depends(get_courier_service),
-    actor: dict[str, str | int | None] = Depends(require_role("manager", "courier")),
+    actor: User = Depends(require_roles(Role.GESTIONNAIRE, Role.LIVREUR)),
 ) -> CourierResponse:
     """Get a courier record as a manager or its owner."""
     return service.get_courier(courier_id, actor)
@@ -61,7 +63,7 @@ def update_courier(
     courier_id: int,
     data: CourierUpdate,
     service: CourierService = Depends(get_courier_service),
-    _: dict[str, str | int | None] = Depends(require_role("manager")),
+    _: User = Depends(require_roles(Role.GESTIONNAIRE)),
 ) -> CourierResponse:
     """Update a courier record."""
     return service.update_courier(courier_id, data)
@@ -71,7 +73,7 @@ def update_courier(
 def delete_courier(
     courier_id: int,
     service: CourierService = Depends(get_courier_service),
-    _: dict[str, str | int | None] = Depends(require_role("manager")),
+    _: User = Depends(require_roles(Role.GESTIONNAIRE)),
 ) -> None:
     """Delete a courier record."""
     service.delete_courier(courier_id)

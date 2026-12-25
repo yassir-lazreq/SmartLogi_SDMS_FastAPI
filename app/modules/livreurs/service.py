@@ -2,7 +2,9 @@
 
 import logging
 
+from app.core.enums import Role
 from app.core.exceptions import BusinessRuleError, ForbiddenError, NotFoundError
+from app.modules.auth.models import User
 from app.modules.livreurs.mapper import to_list_response, to_response
 from app.modules.livreurs.models import Courier
 from app.modules.livreurs.repository import CourierRepository
@@ -20,7 +22,7 @@ class CourierService:
         self.repo = repo
         self.zone_repo = zone_repo
 
-    def get_courier(self, courier_id: int, actor: dict[str, str | int | None]) -> CourierResponse:
+    def get_courier(self, courier_id: int, actor: User) -> CourierResponse:
         """Return a courier to a manager or that courier."""
         courier = self._get(courier_id)
         self._authorize_read(courier, actor)
@@ -84,6 +86,6 @@ class CourierService:
             raise NotFoundError(f"Zone {zone_id} introuvable.")
 
     @staticmethod
-    def _authorize_read(courier: Courier, actor: dict[str, str | int | None]) -> None:
-        if actor.get("role") != "manager" and actor.get("user_id") != courier.id:
-            raise ForbiddenError("Vous ne pouvez consulter que votre propre profil.")
+    def _authorize_read(courier: Courier, actor: User) -> None:
+        if actor.role != Role.GESTIONNAIRE and actor.courier_id != courier.id:
+            raise ForbiddenError()

@@ -16,3 +16,9 @@ class Priorite(StrEnum):
     LOW = "LOW"
     MEDIUM = "MEDIUM"
     HIGH = "HIGH"
+
+
+class Role(StrEnum):
+    GESTIONNAIRE = "GESTIONNAIRE"
+    LIVREUR = "LIVREUR"
+    CLIENT_EXPEDITEUR = "CLIENT_EXPEDITEUR"

@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import Base
 from app.core.enums import StatutColis
+from app.modules.auth.models import User
 from app.modules.clients.models import Client
 from app.modules.colis.models import Parcel
 from app.modules.destinataires.models import Recipient
@@ -29,6 +30,7 @@ def test_seed_is_idempotent_and_includes_delivered_history() -> None:
         assert db.scalar(select(func.count()).select_from(Courier)) == 3
         assert db.scalar(select(func.count()).select_from(Client)) == 3
         assert db.scalar(select(func.count()).select_from(Recipient)) == 3
+        assert db.scalar(select(func.count()).select_from(User)) == 3
         assert db.scalar(select(func.count()).select_from(Parcel)) == 3
         assert db.scalar(select(func.count()).select_from(DeliveryHistory)) == 13
         delivered = db.scalar(

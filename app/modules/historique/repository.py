@@ -30,3 +30,13 @@ class DeliveryHistoryRepository:
             .order_by(DeliveryHistory.changed_at, DeliveryHistory.id)
         )
         return list(self.db.scalars(statement))
+
+    def latest_for_parcel(self, parcel_id: int) -> DeliveryHistory | None:
+        """Return the most recent event for a parcel."""
+        statement = (
+            select(DeliveryHistory)
+            .where(DeliveryHistory.parcel_id == parcel_id)
+            .order_by(DeliveryHistory.changed_at.desc(), DeliveryHistory.id.desc())
+            .limit(1)
+        )
+        return self.db.scalar(statement)

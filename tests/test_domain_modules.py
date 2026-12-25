@@ -10,7 +10,10 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
 from app.core.database import Base, get_db
+from app.core.enums import Role
+from app.core.security import create_access_token, hash_password
 from app.main import app
+from app.modules.auth.models import User
 
 
 @pytest.fixture
@@ -29,38 +32,68 @@ def client() -> Iterator[TestClient]:
         cursor.close()
 
     Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        db.add(
+            User(
+                email="manager@example.test",
+                hashed_password=hash_password("ManagerPass123!"),
+                role=Role.GESTIONNAIRE,
+            )
+        )
+        db.commit()
 
     def override_get_db() -> Iterator[Session]:
         with Session(engine) as db:
             yield db
 
     app.dependency_overrides[get_db] = override_get_db
+    app.state.test_engine = engine
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()
+    del app.state.test_engine
     Base.metadata.drop_all(engine)
     engine.dispose()
 
 
-def _role(role: str, user_id: int | None = None) -> dict[str, str]:
-    headers = {"X-Role": role}
-    if user_id is not None:
-        headers["X-User-Id"] = str(user_id)
-    return headers
+def _login(client: TestClient, email: str, password: str) -> dict[str, str]:
+    response = client.post("/auth/login", json={"email": email, "password": password})
+    assert response.status_code == 200
+    return {"Authorization": f"Bearer {response.json()['access_token']}"}
+
+
+def _create_courier_account(
+    client: TestClient, email: str, password: str, courier_id: int
+) -> dict[str, str]:
+    with Session(client.app.state.test_engine) as db:
+        db.add(
+            User(
+                email=email,
+                hashed_password=hash_password(password),
+                role=Role.LIVREUR,
+                courier_id=courier_id,
+            )
+        )
+        db.commit()
+    return _login(client, email, password)
 
 
 def test_domain_crud_and_parcel_delivery_lifecycle(client: TestClient) -> None:
     """Exercise CRUD, ownership, filters, status rules, and delivery history."""
-    manager = _role("manager")
+    manager = _login(client, "manager@example.test", "ManagerPass123!")
+    assert client.get("/zones/").status_code == 401
+    assert client.get("/zones/", headers={"X-Role": "manager"}).status_code == 401
 
     zone_response = client.post(
         "/zones/",
+        headers=manager,
         json={"name": "North", "postal_code": "10000"},
     )
     assert zone_response.status_code == 201
     zone_id = zone_response.json()["id"]
     other_zone_response = client.post(
         "/zones/",
+        headers=manager,
         json={"name": "South", "postal_code": "20000"},
     )
     other_zone_id = other_zone_response.json()["id"]
@@ -81,11 +114,16 @@ def test_domain_crud_and_parcel_delivery_lifecycle(client: TestClient) -> None:
     assert client.get("/couriers?page=1&size=1&sort_by=last_name", headers=manager).json()[
         "total"
     ] == 1
-    assert client.get(f"/couriers/{courier_id}", headers=_role("courier", courier_id)).status_code == 200
+    courier_auth = _create_courier_account(
+        client, "courier@example.test", "CourierPass123!", courier_id
+    )
+    assert client.get(f"/couriers/{courier_id}", headers=courier_auth).status_code == 200
     assert (
-        client.get(f"/couriers/{courier_id}", headers=_role("courier", courier_id + 100))
+        client.get(
+            f"/couriers/{courier_id + 100}", headers=courier_auth
+        )
         .status_code
-        == 403
+        == 404
     )
     assert (
         client.put(
@@ -108,6 +146,10 @@ def test_domain_crud_and_parcel_delivery_lifecycle(client: TestClient) -> None:
         },
     )
     other_courier_id = other_courier_response.json()["id"]
+    assert (
+        client.get(f"/couriers/{other_courier_id}", headers=courier_auth).status_code
+        == 403
+    )
     courier_search = client.get(
         "/couriers?q=0600000002&zone_id="
         f"{other_zone_id}&page=1&size=10&sort_by=phone&order=desc",
@@ -129,8 +171,46 @@ def test_domain_crud_and_parcel_delivery_lifecycle(client: TestClient) -> None:
     )
     assert client_response.status_code == 201
     client_id = client_response.json()["id"]
+    registration = client.post(
+        "/auth/register",
+        json={
+            "email": "sara@example.test",
+            "password": "ClientPass123!",
+            "first_name": "Sara",
+            "last_name": "Client",
+            "phone": "0600000003",
+            "address": "1 Main Street",
+        },
+    )
+    assert registration.status_code == 201
+    assert client.post(
+        "/auth/register",
+        json={
+            "email": "sara@example.test",
+            "password": "AnotherPass123!",
+            "first_name": "Sara",
+            "last_name": "Duplicate",
+            "phone": "0600000003",
+            "address": "Other Street",
+        },
+    ).status_code == 409
+    assert client.post(
+        "/auth/login",
+        json={"email": "sara@example.test", "password": "WrongPass123!"},
+    ).status_code == 401
+    client_auth = _login(client, "sara@example.test", "ClientPass123!")
+    me = client.get("/auth/me", headers=client_auth)
+    assert me.json()["role"] == "CLIENT_EXPEDITEUR"
     assert client.get(
-        f"/clients/{client_id}", headers=_role("client", client_id)
+        "/auth/me",
+        headers={"Authorization": f"Bearer {create_access_token(me.json()['id'], 'CLIENT_EXPEDITEUR', -1)}"},
+    ).status_code == 401
+    assert client.get(
+        "/auth/me", headers={"Authorization": "Bearer tampered.token.value"}
+    ).status_code == 401
+    assert client.get("/zones/", headers=client_auth).status_code == 403
+    assert client.get(
+        f"/clients/{client_id}", headers=client_auth
     ).status_code == 200
     assert client.get(
         "/clients?q=sara&page=1&size=10&sort_by=email", headers=manager
@@ -166,7 +246,7 @@ def test_domain_crud_and_parcel_delivery_lifecycle(client: TestClient) -> None:
     assert recipient_response.status_code == 201
     recipient_id = recipient_response.json()["id"]
     assert client.get(
-        f"/recipients/{recipient_id}", headers=_role("recipient", recipient_id)
+        f"/recipients/{recipient_id}", headers=manager
     ).status_code == 200
     assert client.get(
         "/recipients?q=nora&page=1&size=10&sort_by=last_name", headers=manager
@@ -179,7 +259,7 @@ def test_domain_crud_and_parcel_delivery_lifecycle(client: TestClient) -> None:
 
     mismatch_create = client.post(
         "/parcels",
-        headers=_role("client", client_id),
+        headers=client_auth,
         json={
             "description": "Zone mismatch",
             "weight": 2.5,
@@ -196,7 +276,7 @@ def test_domain_crud_and_parcel_delivery_lifecycle(client: TestClient) -> None:
 
     parcel_response = client.post(
         "/parcels",
-        headers=_role("client", client_id),
+        headers=client_auth,
         json={
             "description": "Books",
             "weight": 2.5,
@@ -212,16 +292,16 @@ def test_domain_crud_and_parcel_delivery_lifecycle(client: TestClient) -> None:
     assert parcel["status"] == "CREATED"
 
     history_path = f"/parcels/{parcel_id}/history"
-    assert client.get(history_path, headers=_role("client", client_id)).json()[0]["status"] == "CREATED"
+    assert client.get(history_path, headers=client_auth).json()[0]["status"] == "CREATED"
     assert client.get(
-        f"/parcels/{parcel_id}", headers=_role("client", client_id)
+        f"/parcels/{parcel_id}", headers=client_auth
     ).status_code == 200
-    assert client.get(
-        f"/parcels/{parcel_id}", headers=_role("recipient", recipient_id)
-    ).status_code == 200
-    assert client.get(
-        f"/parcels/{parcel_id}", headers=_role("client", client_id + 100)
-    ).status_code == 403
+    assert client.get(f"/parcels/{parcel_id}").status_code == 401
+    assert client.get(f"/parcels/track/{parcel['tracking_number']}").status_code == 200
+    public_status = client.get(f"/public/colis/{parcel_id}/statut")
+    assert public_status.status_code == 200
+    assert set(public_status.json()) == {"status", "last_update", "destination_city"}
+    assert client.get(f"/public/colis/{parcel_id + 999}/statut").status_code == 404
     assert client.get(
         "/parcels?page=1&size=10&status=CREATED&zone_id="
         f"{zone_id}&destination_city=Rabat&priority=MEDIUM&q=Books",
@@ -245,7 +325,7 @@ def test_domain_crud_and_parcel_delivery_lifecycle(client: TestClient) -> None:
         json={"courier_id": courier_id},
     ).status_code == 200
     assert client.get(
-        "/parcels/my?page=1&size=10", headers=_role("courier", courier_id)
+        "/parcels/my?page=1&size=10", headers=courier_auth
     ).json()["total"] == 1
 
     invalid_transition = client.patch(
@@ -257,12 +337,14 @@ def test_domain_crud_and_parcel_delivery_lifecycle(client: TestClient) -> None:
 
     assert client.patch(
         f"/parcels/{parcel_id}/status",
-        headers=_role("courier", other_courier_id),
+        headers=_create_courier_account(
+            client, "other-courier@example.test", "CourierPass456!", other_courier_id
+        ),
         json={"status": "COLLECTED"},
     ).status_code == 403
     assert client.patch(
         f"/parcels/{parcel_id}/status",
-        headers=_role("courier", courier_id),
+        headers=courier_auth,
         json={"status": "COLLECTED", "comment": "Collected"},
     ).status_code == 200
     assert client.patch(

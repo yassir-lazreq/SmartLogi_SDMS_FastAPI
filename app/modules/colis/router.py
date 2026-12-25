@@ -6,8 +6,10 @@ from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.deps import require_role
+from app.core.deps import require_roles
 from app.core.enums import Priorite, StatutColis
+from app.core.enums import Role
+from app.modules.auth.models import User
 from app.modules.clients.repository import ClientRepository
 from app.modules.colis.repository import ParcelRepository
 from app.modules.colis.schemas import (
@@ -17,6 +19,7 @@ from app.modules.colis.schemas import (
     ParcelStatusUpdate,
     ParcelTrackingResponse,
     ParcelUpdate,
+    PublicParcelStatusResponse,
 )
 from app.modules.colis.service import ParcelService
 from app.modules.destinataires.repository import RecipientRepository
@@ -26,6 +29,7 @@ from app.shared.schemas import PageResponse
 from app.modules.zones.repository import ZoneRepository
 
 router = APIRouter(prefix="/parcels", tags=["Parcels"])
+public_status_router = APIRouter(tags=["Public parcel status"])
 
 
 def get_parcel_service(db: Session = Depends(get_db)) -> ParcelService:
@@ -44,11 +48,10 @@ def get_parcel_service(db: Session = Depends(get_db)) -> ParcelService:
 def create_parcel(
     data: ParcelCreate,
     service: ParcelService = Depends(get_parcel_service),
-    actor: dict[str, str | int | None] = Depends(require_role("client")),
+    current_user: User = Depends(require_roles(Role.CLIENT_EXPEDITEUR)),
 ) -> ParcelResponse:
     """Create a parcel for the authenticated client."""
-    user_id = actor.get("user_id")
-    return service.create_parcel(data, user_id if isinstance(user_id, int) else None)
+    return service.create_parcel(data, current_user)
 
 
 @router.get("", response_model=PageResponse[ParcelResponse])
@@ -65,7 +68,7 @@ def list_parcels(
     client_id: int | None = None,
     q: str | None = None,
     service: ParcelService = Depends(get_parcel_service),
-    _: dict[str, str | int | None] = Depends(require_role("manager")),
+    _: User = Depends(require_roles(Role.GESTIONNAIRE)),
 ) -> PageResponse[ParcelResponse]:
     """List parcels with supported filters, search, sorting, and pagination."""
     return service.list_parcels(
@@ -90,12 +93,10 @@ def list_my_parcels(
     sort_by: str = "created_at",
     order: str = "desc",
     service: ParcelService = Depends(get_parcel_service),
-    actor: dict[str, str | int | None] = Depends(require_role("courier")),
+    current_user: User = Depends(require_roles(Role.LIVREUR)),
 ) -> PageResponse[ParcelResponse]:
     """List parcels assigned to the authenticated courier."""
-    user_id = actor.get("user_id")
-    courier_id = user_id if isinstance(user_id, int) else None
-    return service.list_my_parcels(courier_id, page, size, sort_by, order)
+    return service.list_my_parcels(current_user, page, size, sort_by, order)
 
 
 @router.get("/track/{tracking_number}", response_model=ParcelTrackingResponse)
@@ -107,15 +108,27 @@ def track_parcel(
     return service.track_parcel(tracking_number)
 
 
+@public_status_router.get(
+    "/public/colis/{parcel_id}/statut",
+    response_model=PublicParcelStatusResponse,
+)
+def get_public_parcel_status(
+    parcel_id: int,
+    service: ParcelService = Depends(get_parcel_service),
+) -> PublicParcelStatusResponse:
+    """Return minimal public parcel status information."""
+    return service.get_public_status(parcel_id)
+
+
 @router.get("/{parcel_id}", response_model=ParcelResponse)
 def get_parcel(
     parcel_id: int,
     service: ParcelService = Depends(get_parcel_service),
-    actor: dict[str, str | int | None] = Depends(
-        require_role("manager", "client", "recipient")
+    actor: User = Depends(
+        require_roles(Role.GESTIONNAIRE, Role.CLIENT_EXPEDITEUR, Role.LIVREUR)
     ),
 ) -> ParcelResponse:
-    """Retrieve a parcel for a manager, its client, or recipient."""
+    """Retrieve a parcel for a manager, its client, or assigned courier."""
     return service.get_parcel(parcel_id, actor)
 
 
@@ -124,7 +137,7 @@ def update_parcel(
     parcel_id: int,
     data: ParcelUpdate,
     service: ParcelService = Depends(get_parcel_service),
-    _: dict[str, str | int | None] = Depends(require_role("manager")),
+    _: User = Depends(require_roles(Role.GESTIONNAIRE)),
 ) -> ParcelResponse:
     """Update a parcel as a manager."""
     return service.update_parcel(parcel_id, data)
@@ -135,7 +148,7 @@ def assign_courier(
     parcel_id: int,
     data: ParcelAssign,
     service: ParcelService = Depends(get_parcel_service),
-    _: dict[str, str | int | None] = Depends(require_role("manager")),
+    _: User = Depends(require_roles(Role.GESTIONNAIRE)),
 ) -> ParcelResponse:
     """Assign a courier to a parcel as a manager."""
     return service.assign_courier(parcel_id, data)
@@ -146,7 +159,7 @@ def update_parcel_status(
     parcel_id: int,
     data: ParcelStatusUpdate,
     service: ParcelService = Depends(get_parcel_service),
-    actor: dict[str, str | int | None] = Depends(require_role("manager", "courier")),
+    actor: User = Depends(require_roles(Role.GESTIONNAIRE, Role.LIVREUR)),
 ) -> ParcelResponse:
     """Update parcel status as a manager or its assigned courier."""
     return service.update_status(parcel_id, data, actor)
@@ -156,7 +169,7 @@ def update_parcel_status(
 def delete_parcel(
     parcel_id: int,
     service: ParcelService = Depends(get_parcel_service),
-    _: dict[str, str | int | None] = Depends(require_role("manager")),
+    _: User = Depends(require_roles(Role.GESTIONNAIRE)),
 ) -> None:
     """Delete a parcel as a manager."""
     service.delete_parcel(parcel_id)

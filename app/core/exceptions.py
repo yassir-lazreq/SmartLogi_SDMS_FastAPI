@@ -17,6 +17,20 @@ class NotFoundError(AppError):
     code = "NOT_FOUND"
 
 
+class UnauthorizedError(AppError):
+    status_code = 401
+    code = "UNAUTHORIZED"
+
+    def __init__(
+        self, message: str = "Authentification requise ou token invalide."
+    ) -> None:
+        super().__init__(message)
+
+
+class AuthError(UnauthorizedError):
+    """Authentication failure returned with an HTTP 401 response."""
+
+
 class BusinessRuleError(AppError):
     status_code = 422
     code = "BUSINESS_RULE_ERROR"
@@ -30,6 +44,12 @@ class ConflictError(AppError):
 class ForbiddenError(AppError):
     status_code = 403
     code = "FORBIDDEN"
+
+    def __init__(
+        self,
+        message: str = "Vous n'avez pas les droits pour cette opération.",
+    ) -> None:
+        super().__init__(message)
 
 
 class LLMError(AppError):

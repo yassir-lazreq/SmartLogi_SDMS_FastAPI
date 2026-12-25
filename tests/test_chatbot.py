@@ -50,7 +50,6 @@ def test_chatbot_returns_primary_provider_reply(
 
     response = client.post(
         "/chatbot/chat",
-        headers={"X-Role": "client"},
         json={
             "message": "Où est mon colis ?",
             "history": [{"role": "assistant", "content": "Bonjour."}],
@@ -76,7 +75,6 @@ def test_chatbot_uses_fallback_after_primary_server_error(
 
     response = client.post(
         "/chatbot/chat",
-        headers={"X-Role": "recipient"},
         json={"message": "Comment suivre mon colis ?"},
     )
 
@@ -98,7 +96,6 @@ def test_chatbot_returns_llm_error_when_both_providers_fail(
 
     response = client.post(
         "/chatbot/chat",
-        headers={"X-Role": "client"},
         json={"message": "Pouvez-vous m'aider ?"},
     )
 

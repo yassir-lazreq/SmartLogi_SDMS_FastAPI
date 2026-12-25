@@ -11,6 +11,8 @@ from app.core.exceptions import (
     ForbiddenError,
     NotFoundError,
 )
+from app.core.enums import Role
+from app.modules.auth.models import User
 from app.modules.clients.repository import ClientRepository
 from app.modules.colis.mapper import to_list_response, to_response, to_tracking_response
 from app.modules.colis.models import Parcel
@@ -19,6 +21,7 @@ from app.modules.colis.schemas import (
     ParcelAssign,
     ParcelCreate,
     ParcelResponse,
+    PublicParcelStatusResponse,
     ParcelStatusUpdate,
     ParcelTrackingResponse,
     ParcelUpdate,
@@ -52,10 +55,11 @@ class ParcelService:
         self.recipient_repo = recipient_repo
         self.zone_repo = zone_repo
 
-    def create_parcel(self, data: ParcelCreate, client_id: int | None) -> ParcelResponse:
+    def create_parcel(self, data: ParcelCreate, current_user: User) -> ParcelResponse:
         """Create a parcel and its initial history event atomically."""
-        if client_id is None:
-            raise ForbiddenError("Identifiant client manquant.")
+        if current_user.role != Role.CLIENT_EXPEDITEUR or current_user.client_id is None:
+            raise ForbiddenError()
+        client_id = current_user.client_id
         if self.client_repo.get_by_id(client_id) is None:
             raise NotFoundError(f"Client {client_id} introuvable.")
         self._require_zone(data.zone_id)
@@ -80,16 +84,16 @@ class ParcelService:
         return to_response(parcel)
 
     def get_parcel(
-        self, parcel_id: int, actor: dict[str, str | int | None]
+        self, parcel_id: int, actor: User
     ) -> ParcelResponse:
-        """Return a parcel to a manager, its client, or its recipient."""
+        """Return a parcel to a manager, its owning client, or assigned courier."""
         parcel = self._get(parcel_id)
-        role = actor.get("role")
-        user_id = actor.get("user_id")
-        if role == "client" and user_id != parcel.client_id:
-            raise ForbiddenError("Vous ne pouvez consulter que vos propres colis.")
-        if role == "recipient" and user_id != parcel.recipient_id:
-            raise ForbiddenError("Vous ne pouvez consulter que les colis qui vous sont destinés.")
+        if actor.role == Role.CLIENT_EXPEDITEUR and actor.client_id != parcel.client_id:
+            raise ForbiddenError()
+        if actor.role == Role.LIVREUR and actor.courier_id != parcel.courier_id:
+            raise ForbiddenError()
+        if actor.role not in {Role.GESTIONNAIRE, Role.CLIENT_EXPEDITEUR, Role.LIVREUR}:
+            raise ForbiddenError()
         return to_response(parcel)
 
     def track_parcel(self, tracking_number: str) -> ParcelTrackingResponse:
@@ -98,6 +102,16 @@ class ParcelService:
         if parcel is None:
             raise NotFoundError(f"Colis {tracking_number} introuvable.")
         return to_tracking_response(parcel)
+
+    def get_public_status(self, parcel_id: int) -> PublicParcelStatusResponse:
+        """Return minimal status data and the latest history timestamp."""
+        parcel = self._get(parcel_id)
+        latest = self.history_repo.latest_for_parcel(parcel_id)
+        return PublicParcelStatusResponse(
+            status=parcel.status,
+            last_update=latest.changed_at if latest is not None else None,
+            destination_city=parcel.destination_city,
+        )
 
     def list_parcels(
         self,
@@ -136,13 +150,23 @@ class ParcelService:
         )
 
     def list_my_parcels(
-        self, courier_id: int | None, page: int, size: int, sort_by: str, order: str
+        self, current_user: User, page: int, size: int, sort_by: str, order: str
     ) -> PageResponse[ParcelResponse]:
         """List parcels assigned to the authenticated courier."""
-        if courier_id is None:
-            raise ForbiddenError("Identifiant livreur manquant.")
+        if current_user.role != Role.LIVREUR or current_user.courier_id is None:
+            raise ForbiddenError()
         return self.list_parcels(
-            page, size, sort_by, order, None, None, None, None, courier_id, None, None
+            page,
+            size,
+            sort_by,
+            order,
+            None,
+            None,
+            None,
+            None,
+            current_user.courier_id,
+            None,
+            None,
         )
 
     def update_parcel(self, parcel_id: int, data: ParcelUpdate) -> ParcelResponse:
@@ -184,14 +208,16 @@ class ParcelService:
         self,
         parcel_id: int,
         data: ParcelStatusUpdate,
-        actor: dict[str, str | int | None],
+        actor: User,
     ) -> ParcelResponse:
         """Change parcel status and insert its history event atomically."""
         parcel = self._get(parcel_id)
-        if actor.get("role") == "courier" and (
-            actor.get("user_id") is None or actor.get("user_id") != parcel.courier_id
+        if actor.role == Role.LIVREUR and (
+            actor.courier_id is None or actor.courier_id != parcel.courier_id
         ):
-            raise ForbiddenError("Seul le livreur assigné peut modifier le statut du colis.")
+            raise ForbiddenError()
+        if actor.role not in {Role.GESTIONNAIRE, Role.LIVREUR}:
+            raise ForbiddenError()
         status_changed = data.status != parcel.status
         if status_changed:
             self._validate_transition(parcel, data.status, data.delivery_proof_path)

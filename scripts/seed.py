@@ -7,7 +7,9 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.core.database import SessionLocal
-from app.core.enums import Priorite, StatutColis
+from app.core.enums import Priorite, Role, StatutColis
+from app.core.security import hash_password
+from app.modules.auth.models import User
 from app.modules.clients.models import Client
 from app.modules.colis.models import Parcel
 from app.modules.destinataires.models import Recipient
@@ -84,6 +86,12 @@ PARCELS = (
             StatutColis.DELIVERED,
         ],
     ),
+)
+
+DEFAULT_USERS = (
+    ("manager@smartlogi.example", "SmartLogiManager123!", Role.GESTIONNAIRE),
+    ("rachid.mansour@smartlogi.example", "SmartLogiCourier123!", Role.LIVREUR),
+    ("amal.benali@smartlogi.example", "SmartLogiClient123!", Role.CLIENT_EXPEDITEUR),
 )
 
 
@@ -170,6 +178,34 @@ def _get_or_create_courier(
     return courier
 
 
+def _get_or_create_user(
+    db: Session,
+    email: str,
+    password: str,
+    role: Role,
+    courier_id: int | None = None,
+    client_id: int | None = None,
+) -> User:
+    user = db.scalar(select(User).where(User.email == email))
+    if user is None:
+        user = User(
+            email=email,
+            hashed_password=hash_password(password),
+            role=role,
+            active=True,
+            courier_id=courier_id,
+            client_id=client_id,
+        )
+        db.add(user)
+        db.flush()
+    else:
+        if user.courier_id is None and courier_id is not None:
+            user.courier_id = courier_id
+        if user.client_id is None and client_id is not None:
+            user.client_id = client_id
+    return user
+
+
 def seed(db: Session) -> None:
     """Create missing zones, people, parcels, and parcel history rows."""
     zones = [_get_or_create_zone(db, *values) for values in ZONES]
@@ -179,6 +215,17 @@ def seed(db: Session) -> None:
         _get_or_create_courier(db, *values, zone.id)
         for values, zone in zip(COURIERS, zones, strict=True)
     ]
+    _get_or_create_user(db, *DEFAULT_USERS[0], client_id=None)
+    _get_or_create_user(
+        db,
+        *DEFAULT_USERS[1],
+        courier_id=couriers[0].id,
+    )
+    _get_or_create_user(
+        db,
+        *DEFAULT_USERS[2],
+        client_id=clients[0].id,
+    )
 
     now = datetime.now(UTC)
     for index, parcel_values in enumerate(PARCELS):

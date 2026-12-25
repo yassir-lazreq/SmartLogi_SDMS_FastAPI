@@ -1,6 +1,8 @@
 """Delivery history access rules."""
 
+from app.core.enums import Role
 from app.core.exceptions import ForbiddenError, NotFoundError
+from app.modules.auth.models import User
 from app.modules.historique.mapper import to_list_response
 from app.modules.historique.repository import DeliveryHistoryRepository
 from app.modules.historique.schemas import DeliveryHistoryResponse
@@ -17,14 +19,16 @@ class DeliveryHistoryService:
         self.parcel_repo = parcel_repo
 
     def list_for_parcel(
-        self, parcel_id: int, actor: dict[str, str | int | None]
+        self, parcel_id: int, actor: User
     ) -> list[DeliveryHistoryResponse]:
-        """Return history to a manager, the client, or the recipient."""
+        """Return history to a manager, its client, or its assigned courier."""
         parcel = self.parcel_repo.get_by_id(parcel_id)
         if parcel is None:
             raise NotFoundError(f"Colis {parcel_id} introuvable.")
-        if actor.get("role") == "client" and actor.get("user_id") != parcel.client_id:
-            raise ForbiddenError("Vous ne pouvez consulter que l'historique de vos colis.")
-        if actor.get("role") == "recipient" and actor.get("user_id") != parcel.recipient_id:
-            raise ForbiddenError("Vous ne pouvez consulter que l'historique de vos colis.")
+        if actor.role == Role.CLIENT_EXPEDITEUR and actor.client_id != parcel.client_id:
+            raise ForbiddenError()
+        if actor.role == Role.LIVREUR and actor.courier_id != parcel.courier_id:
+            raise ForbiddenError()
+        if actor.role not in {Role.GESTIONNAIRE, Role.CLIENT_EXPEDITEUR, Role.LIVREUR}:
+            raise ForbiddenError()
         return to_list_response(self.history_repo.list_for_parcel(parcel_id))

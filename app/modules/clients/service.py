@@ -8,6 +8,8 @@ from app.core.exceptions import (
     ForbiddenError,
     NotFoundError,
 )
+from app.core.enums import Role
+from app.modules.auth.models import User
 from app.modules.clients.mapper import to_list_response, to_response
 from app.modules.clients.models import Client
 from app.modules.clients.repository import ClientRepository
@@ -23,11 +25,11 @@ class ClientService:
     def __init__(self, repo: ClientRepository) -> None:
         self.repo = repo
 
-    def get_client(self, client_id: int, actor: dict[str, str | int | None]) -> ClientResponse:
+    def get_client(self, client_id: int, actor: User) -> ClientResponse:
         """Return a client to a manager or that client."""
         client = self._get(client_id)
-        if actor.get("role") != "manager" and actor.get("user_id") != client.id:
-            raise ForbiddenError("Vous ne pouvez consulter que votre propre profil.")
+        if actor.role != Role.GESTIONNAIRE and actor.client_id != client.id:
+            raise ForbiddenError()
         return to_response(client)
 
     def create_client(self, data: ClientCreate) -> ClientResponse:
